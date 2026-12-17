@@ -1,0 +1,64 @@
+# Sample Firewall Log Analysis
+
+## Short & Sweet:
+In a better effort to understand reading and assessing logs, I found a Github Repo that had a host of various types of sanitized and spoofed log files. This is the report on my findings in the firewall sample, which I have sifted through using both python scripts in PowerShell and uploading it to Splunk and using their filters. The samples had attack types attached such as "MALWARE_TRAFFIC" which I verified in my filters, then correlated to the MITRE ATT&CK framework to show possible attack chains that could be associated to each indicator of compromise.
+
+### Tools Used: PowerShell, Python, Splunk, VS Code, MITRE ATT&CK Framework
+
+### [Github Repo](https://github.com/mahialjaber/SOC-Log-Analysis-Datasets)
+#
+### Note on AI
+> AI has rapidly changed the the domain, both streamlining the attack patterns and by automating much of the mundane work on the defensive side of cybersecurity. I understand that as a student of the field that my use of AI should be taken with a grain of salt. I firmly believe in using the tools we have available to enhance our capabilities, but not to discredit our own learning journey. Therefore I will *ONLY* use AI tools to write the python scripts used in this analysis. Everything else is still done by hand to better entrench myself in the tools and terminology used on a daily basis by professionals.
+#####
+#####
+## Log File
+
+![firewall-log-sample.png]()
+*log sample*
+
+So with that all out of the way, let me dive right in. The entire log spanned 394170 entries and 197 different source IPs - just a hair too many to dig through manually. In an effort to sift through the noise, I went to crafting a python script to filter out anything of note and report it back to me. My first script came back with around 200 notices. That's still a lot of work for a solo analyst to pare down in an afternoon and it was pulling everything from low risk to the critical attacks.
+
+![firewall-script-1-log.png](https://share.jotbird.com/images/15cb234d-9c01-40ab-80f5-d228fc0dfe66.png)
+*first script results*
+
+![firewall-script-3-log.png](https://share.jotbird.com/images/0d8b77a5-a8b9-4b60-8215-edac20bdbdfb.png)
+*third script results*
+
+I refined the script a bit more and narrowed it down to 25, focused on the most likely IOC put front and center. I did also add a few of the first IPs tied to severity flags, but quickly realized that plugged in each manually would add too much time to the overall project. Hence allowing the scripts and Splunk to do the major filtering. But with the refined scripts, I would be able to focus in on the more notable actions needed.
+
+Next, I plugged the same log into Splunk and cross referenced what I found in my sample above. Using Splunk's filters made the process even easier, going so far as to let me filter to individual attack types and filtering by source IPs. These flags would make handling large logs like this much easier to scan, and allow me to really hone in on a potential threat rather than having to re-scan or manually parse the log data for confirmation. 
+
+![splunk-initial.png](https://share.jotbird.com/images/005f07ce-3639-4dc7-8681-750e098ecd21.png)
+![splunk-attack-types.png](https://share.jotbird.com/images/4624effb-08f5-4476-acee-58f976006c44.png)
+###
+## Attack Patterns
+Next, I wanted to map out a potential attack pattern tied to the MITRE ATT&CK framework. Using Splunk's metadata, I can sort through the various IOC and figure out what likely went down, with timestamps to verify. Thinking like an attacker allows me to piece together the likely chain of events and really simulate how these fictional attacks went down.
+###
+First would be the port scan. Early reconnaissance to find possible weak points in the defenses.
+Starting at 5:24:10.460 PM - 5:59:49.960 PM 8/3/26 - I can see early probes of possible port scanning from a few IPs (192.0.2.x, 198.51.100.x) testing various destination IPs and common ports (22, 25, 443, 8080, 3389)
+
+Tied to T1595 [Active Scanning](https://attack.mitre.org/techniques/T1595/)
+###
+A possible next attack would entail a Brute Force attack on Remote Desktop Protocol. Where an attacker would attempt to "guess" the credentials of an account by inputting many common usernames or passwords via software such as Hydra.
+Attacks started at 4:23:04:240 AM - 5:02:27.920 AM 8/4/26 - the initial attacking IPs (203.0.113.x, 198.51.100.x) were different from our scanning IPs. Likely our attacker is using a small network of IPs or VPNs to help mask their identity. And rather than only using the common RDP port of 3389, our attackers tested multiple other ports such as Port 22 SSH, Port 53 DNS, Port 80 HTTP, Port 443 HTTPS. The range of ports was pretty evenly distributed at around 10% per. Thankfully due to our firewall settings, the offender was unsuccessful - all attempts to remote in were denied. This doesn't mean they didn't access the system, just that their attempts at bashing down the login door were unsuccessful.
+
+Tied to T1110 [Brute Force](https://attack.mitre.org/techniques/T1110/)
+###
+After a breach, we can see Lateral Movement - an attempt to dig further into the network looking for data or other vulnerabilities. Given the other attack types found within our log, this was likely what lead into the Malware Traffic, C2 Beaconing, and the TOR exit node. These are all signs of a compromised system that has been infected with malware meant to callback to the attacker's systems and give them a backdoor into our machines.
+
+Initial Lateral Movement was found at 4:23:49.340 AM on our system 10.0.2.25 through port 53. All affected IPs are listed:
+- 10.0.0.20, 10.0.0.10, 10.0.2.25, 10.0.1.15, 172.16.10.5
+
+Tied to
+- TA0008 [Lateral Movement](https://attack.mitre.org/tactics/TA0008/)
+- DC0011 [Malware Content](https://attack.mitre.org/datacomponents/DC0011/)
+- T1041 [C2 Exfiltration](https://attack.mitre.org/techniques/T1041/)
+- S0183 [Tor Onion Routing](https://attack.mitre.org/software/S0183/)
+###
+Finally, upon setting up their exit strategy and implementing a possible backdoor, our attackers likely sent a Syn and UDP floods to overwhelm the systems. This would sow a bit of chaos in their wake, making it harder to detect the intrusion and obfuscate any stolen data.
+
+Tied to T1499 [Endpoint Denial of Service](https://attack.mitre.org/techniques/T1499/)
+###
+
+## Closing Thoughts
+While this wasn't about finding a "real" breach, it was a fantastic exercise in practicing how to cut through benign noise, spot meaningful anomalies, and reason through how an attack chain might unfold while tying it to real attack types. I also am happy to both attempt filtering on my own via PowerShell scripts, but using Splunk's filtering proved much easier to sort through and connect the chain of events. Down the road I'd love the chance to correlate real pcap files to search that aren't earmarked with the attack types in plain text. But this was still great hands-on training and helped me hone my own log comprehension.
