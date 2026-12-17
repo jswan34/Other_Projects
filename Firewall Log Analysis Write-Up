@@ -13,7 +13,7 @@ In a better effort to understand reading and assessing logs, I found a Github Re
 #####
 ## Log File
 
-![firewall-log-sample.png]()
+![firewall-log-sample.png](https://share.jotbird.com/images/60b3336d-6c57-498e-a40d-23939895a1f7.png)
 *log sample*
 
 So with that all out of the way, let me dive right in. The entire log spanned 394170 entries and 197 different source IPs - just a hair too many to dig through manually. In an effort to sift through the noise, I went to crafting a python script to filter out anything of note and report it back to me. My first script came back with around 200 notices. That's still a lot of work for a solo analyst to pare down in an afternoon and it was pulling everything from low risk to the critical attacks.
