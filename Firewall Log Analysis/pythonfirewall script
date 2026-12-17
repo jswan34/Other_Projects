@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""
+SOC Triage Script for Text Firewall & Auth Logs.
+Uses only the Python standard library so it can run easily on jump boxes or log hosts.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Iterable
+
+
+# Common high-risk or administrative ports to highlight when allowed outbound
+HIGH_RISK_OUTBOUND_PORTS = {22, 23, 3389, 4444, 5555, 5900, 6667, 8443, 9001}
+
+# Example threat-intel IP list (replace or load from an external file in production)
+DEFAULT_SUSPICIOUS_IPS = {
+    "185.220.101.4",
+    "45.155.205.233",
+    "192.0.2.66",  # TEST-NET-1 placeholder
+}
+
+# Regex patterns tailored to common firewall / VPN / auth text formats
+IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+KV_RE = re.compile(r"\b([A-Za-z0-9_-]+)=([^\s]+)")
+BYTES_RE = re.compile(
+    r"\b(?:sent|bytes_out|out_bytes|tx_bytes|bytes)[=:\s]+(\d+)", re.IGNORECASE
+)
+PORT_RE = re.compile(
+    r"\b(?:dport|dst_port|dpt|port)[=:\s]+(\d{1,5})\b", re.IGNORECASE
+)
+
+FAILED_LOGIN_RE = re.compile(
+    r"\b("
+    r"failed\s+(?:login|password|auth(?:entication)?)|"
+    r"authentication\s+failure|"
+    r"invalid\s+user|"
+    r"login\s+failed|"
+    r"unauthorized\s+(?:access|login)|"
+    r"bad\s+password"
+    r")\b",
+    re.IGNORECASE,
+)
+
+DENY_ACTION_RE = re.compile(
+    r"\b(?:action|act|status)[=:\s]*(?:deny|denied|drop|dropped|block|blocked|reject|rejected)\b|"
+    r"\b(?:DENY|DROP|BLOCK|REJECT)\b",
+    re.IGNORECASE,
+)
+
+ALLOW_ACTION_RE = re.compile(
+    r"\b(?:action|act|status)[=:\s]*(?:allow|allowed|permit|permitted|accept|accepted)\b|"
+    r"\b(?:ALLOW|PERMIT|ACCEPT)\b",
+    re.IGNORECASE,
+)
+
+COMPROMISE_KEYWORD_RE = re.compile(
+    r"\b("
+    r"c2|command[-_\s]?and[-_\s]?control|beacon|malware|trojan|ransomware|"
+    r"exfil(?:tration)?|reverse[-_\s]?shell|exploit|webshell|lateral"
+    r")\b",
+    re.IGNORECASE,
+)
+
+USER_RE = re.compile(
+    r"\b(?:user|username|acct|account|dstuser|srcuser)[=:\s]+[\"']?([A-Za-z0-9_.@-]+)[\"']?",
+    re.IGNORECASE,
+)
+
+
+@dataclass
+class TriageFinding:
+    severity: str  # HIGH, MEDIUM, LOW
+    category: str  # FAILED_LOGIN, SUSPICIOUS_OUTBOUND, EXFIL_VOLUME, TI_MATCH, KEYWORD_INDICATOR
+    source_ip: str
+    dest_ip: str
+    summary: str
+    count: int = 1
+    sample_lines: list[str] = field(default_factory=list)
+
+
+def extract_ips(line: str, kv: dict[str, str]) -> tuple[str, str]:
+    src = (
+        kv.get("src")
+        or kv.get("src_ip")
+        or kv.get("source_ip")
+        or kv.get("ip")
+        or ""
+    )
+    dst = (
+        kv.get("dst")
+        or kv.get("dst_ip")
+        or kv.get("dest_ip")
+        or kv.get("destination_ip")
+        or ""
+    )
+    ips = [ip for ip in IP_RE.findall(line) if is_valid_ipv4(ip)]
+    if not src and ips:
+        src = ips[0]
+    if not dst and len(ips) > 1:
+        dst = ips[1]
+    return src or "unknown", dst or "unknown"
+
+
+def is_valid_ipv4(ip: str) -> bool:
+    parts = ip.split(".")
+    return len(parts) == 4 and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts)
+
+
+def is_private_or_loopback(ip: str) -> bool:
+    if not is_valid_ipv4(ip):
+        return False
+    o1, o2, _, _ = [int(x) for x in ip.split(".")]
+    return (
+        o1 == 10
+        or o1 == 127
+        or (o1 == 172 and 16 <= o2 <= 31)
+        or (o1 == 192 and o2 == 168)
+    )
+
+
+def analyze_log_lines(
+    lines: Iterable[str],
+    suspicious_ips: set[str],
+    failed_login_threshold: int = 5,
+    high_bytes_threshold: int = 50_000_000,  # 50 MB
+) -> tuple[list[TriageFinding], dict[str, int]]:
+    stats = Counter()
+    failed_by_src: dict[tuple[str, str], list[str]] = defaultdict(list)
+    ti_hits: dict[tuple[str, str], list[str]] = defaultdict(list)
+    keyword_hits: dict[tuple[str, str], list[str]] = defaultdict(list)
+    risky_outbound: dict[tuple[str, str, int], list[str]] = defaultdict(list)
+    large_transfers: dict[tuple[str, str], tuple[int, list[str]]] = defaultdict(
+        lambda: (0, [])
+    )
+
+    for raw_line in lines:
+        line = raw_line.rstrip("\r\n")
+        if not line.strip():
+            continue
+        stats["total_lines"] += 1
+
+        kv = {k.lower(): v for k, v in KV_RE.findall(line)}
+        src_ip, dst_ip = extract_ips(line, kv)
+
+        # 1. Failed logins / denied auth attempts
+        is_failed_login = bool(FAILED_LOGIN_RE.search(line))
+        is_denied = bool(DENY_ACTION_RE.search(line))
+        is_allowed = bool(ALLOW_ACTION_RE.search(line))
+
+        if is_failed_login or (is_denied and ("ssh" in line.lower() or "rdp" in line.lower() or "auth" in line.lower() or "vpn" in line.lower())):
+            stats["failed_auth_events"] += 1
+            user_match = USER_RE.search(line)
+            user = user_match.group(1) if user_match else "unknown"
+            failed_by_src[(src_ip, user)].append(line)
+
+        if is_denied:
+            stats["denied_events"] += 1
+        elif is_allowed:
+            stats["allowed_events"] += 1
+
+        # 2. Threat-intel IP matches (either direction)
+        if src_ip in suspicious_ips or dst_ip in suspicious_ips:
+            stats["ti_ip_hits"] += 1
+            ti_hits[(src_ip, dst_ip)].append(line)
+
+        # 3. Explicit compromise/malware/exfil keywords
+        if COMPROMISE_KEYWORD_RE.search(line):
+            stats["keyword_hits"] += 1
+            keyword_hits[(src_ip, dst_ip)].append(line)
+
+        # 4. Allowed traffic from internal source to external IP on high-risk port
+        port_match = PORT_RE.search(line)
+        dport = int(port_match.group(1)) if port_match else 0
+        if (
+            is_allowed
+            and is_private_or_loopback(src_ip)
+            and not is_private_or_loopback(dst_ip)
+            and dst_ip != "unknown"
+            and dport in HIGH_RISK_OUTBOUND_PORTS
+        ):
+            stats["risky_outbound_events"] += 1
+            risky_outbound[(src_ip, dst_ip, dport)].append(line)
+
+        # 5. Large outbound/transfer byte counts
+        bytes_match = BYTES_RE.search(line)
+        if bytes_match and is_allowed:
+            byte_count = int(bytes_match.group(1))
+            if byte_count >= high_bytes_threshold:
+                stats["large_transfer_events"] += 1
+                prev_max, samples = large_transfers[(src_ip, dst_ip)]
+                samples.append(line)
+                large_transfers[(src_ip, dst_ip)] = (max(prev_max, byte_count), samples)
+
+    findings: list[TriageFinding] = []
+
+    for (src_ip, dst_ip), samples in ti_hits.items():
+        findings.append(
+            TriageFinding(
+                severity="HIGH",
+                category="TI_MATCH",
+                source_ip=src_ip,
+                dest_ip=dst_ip,
+                summary=f"Traffic involving watchlist/suspicious IP ({src_ip} -> {dst_ip})",
+                count=len(samples),
+                sample_lines=samples[:3],
+            )
+        )
+
+    for (src_ip, dst_ip), samples in keyword_hits.items():
+        findings.append(
+            TriageFinding(
+                severity="HIGH",
+                category="KEYWORD_INDICATOR",
+                source_ip=src_ip,
+                dest_ip=dst_ip,
+                summary=f"Compromise/exploit indicator keyword observed ({src_ip} -> {dst_ip})",
+                count=len(samples),
+                sample_lines=samples[:3],
+            )
+        )
+
+    for (src_ip, dst_ip), (max_bytes, samples) in large_transfers.items():
+        findings.append(
+            TriageFinding(
+                severity="MEDIUM",
+                category="EXFIL_VOLUME",
+                source_ip=src_ip,
+                dest_ip=dst_ip,
+                summary=f"High-volume transfer detected (up to {max_bytes:,} bytes, {src_ip} -> {dst_ip})",
+                count=len(samples),
+                sample_lines=samples[:3],
+            )
+        )
+
+    for (src_ip, dst_ip, dport), samples in risky_outbound.items():
+        findings.append(
+            TriageFinding(
+                severity="MEDIUM",
+                category="SUSPICIOUS_OUTBOUND",
+                source_ip=src_ip,
+                dest_ip=dst_ip,
+                summary=f"Allowed internal-to-external connection on high-risk port {dport} ({src_ip} -> {dst_ip})",
+                count=len(samples),
+                sample_lines=samples[:3],
+            )
+        )
+
+    for (src_ip, user), samples in failed_by_src.items():
+        if len(samples) >= failed_login_threshold:
+            findings.append(
+                TriageFinding(
+                    severity="MEDIUM",
+                    category="FAILED_LOGIN",
+                    source_ip=src_ip,
+                    dest_ip="n/a",
+                    summary=f"{len(samples)} failed authentication/login attempts from {src_ip} (user={user})",
+                    count=len(samples),
+                    sample_lines=samples[:3],
+                )
+            )
+
+    sev_order = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
+    findings.sort(key=lambda f: (sev_order.get(f.severity, 9), -f.count))
+    return findings, dict(stats)
+
+
+def format_report(
+    log_path: str,
+    findings: list[TriageFinding],
+    stats: dict[str, int],
+) -> str:
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    lines = [
+        "=" * 76,
+        "SOC FIREWALL & AUTH LOG TRIAGE REPORT",
+        f"Generated : {now_str}",
+        f"Log Source: {log_path}",
+        "=" * 76,
+        "SUMMARY COUNTS",
+        f"  Lines processed          : {stats.get('total_lines', 0):,}",
+        f"  Allowed events           : {stats.get('allowed_events', 0):,}",
+        f"  Denied/dropped events    : {stats.get('denied_events', 0):,}",
+        f"  Failed auth indicators   : {stats.get('failed_auth_events', 0):,}",
+        f"  Watchlist IP hits        : {stats.get('ti_ip_hits', 0):,}",
+        f"  Compromise keyword hits  : {stats.get('keyword_hits', 0):,}",
+        f"  Risky outbound sessions  : {stats.get('risky_outbound_events', 0):,}",
+        f"  Large transfers (>=50MB) : {stats.get('large_transfer_events', 0):,}",
+        f"  Actionable findings      : {len(findings):,}",
+        "-" * 76,
+    ]
+
+    if not findings:
+        lines.append("No reportable compromise or failed-login incidents met thresholds.")
+        lines.append("=" * 76)
+        return "\n".join(lines)
+
+    for idx, f in enumerate(findings, start=1):
+        lines.extend(
+            [
+                f"[{idx}] [{f.severity}] {f.category} | Hits: {f.count}",
+                f"    Source -> Dest : {f.source_ip} -> {f.dest_ip}",
+                f"    Details      : {f.summary}",
+                "    Sample Log(s):",
+            ]
+        )
+        for sample in f.sample_lines:
+            lines.append(f"      > {sample}")
+        lines.append("-" * 76)
+
+    lines.append(
+        "ANALYST NEXT STEPS: Validate source/dest ownership in CMDB, check if any "
+        "flagged source IP later succeeded after failed logins, and pivot to EDR/proxy logs."
+    )
+    lines.append("=" * 76)
+    return "\n".join(lines)
+
+
+def load_ip_list(filepath: Path | None) -> set[str]:
+    ips = set(DEFAULT_SUSPICIOUS_IPS)
+    if filepath and filepath.exists():
+        for line in filepath.read_text(encoding="utf-8", errors="replace").splitlines():
+            ip = line.strip()
+            if is_valid_ipv4(ip):
+                ips.add(ip)
+    return ips
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Triage a text firewall log file for failed logins and compromise indicators."
+    )
+    parser.add_argument("logfile", type=Path, help="Path to the text firewall log file")
+    parser.add_argument(
+        "--ti-file",
+        type=Path,
+        default=None,
+        help="Optional newline-delimited file of suspicious/watchlist IPv4 addresses",
+    )
+    parser.add_argument(
+        "--failed-threshold",
+        type=int,
+        default=5,
+        help="Minimum failed login attempts from a source/user to report (default: 5)",
+    )
+    parser.add_argument(
+        "--bytes-threshold",
+        type=int,
+        default=50_000_000,
+        help="Byte count threshold for large transfer alerts (default: 50000000)",
+    )
+    parser.add_argument(
+        "--json-out",
+        type=Path,
+        default=None,
+        help="Optional path to write structured JSON findings",
+    )
+    args = parser.parse_args()
+
+    if not args.logfile.exists():
+        raise SystemExit(f"Error: log file not found: {args.logfile}")
+
+    suspicious_ips = load_ip_list(args.ti_file)
+    with args.logfile.open("r", encoding="utf-8", errors="replace") as fh:
+        findings, stats = analyze_log_lines(
+            fh,
+            suspicious_ips=suspicious_ips,
+            failed_login_threshold=args.failed_threshold,
+            high_bytes_threshold=args.bytes_threshold,
+        )
+
+    report = format_report(str(args.logfile), findings, stats)
+    print(report)
+
+    if args.json_out:
+        payload = {
+            "log_source": str(args.logfile),
+            "generated_at": datetime.now().isoformat(),
+            "stats": stats,
+            "findings": [
+                {
+                    "severity": f.severity,
+                    "category": f.category,
+                    "source_ip": f.source_ip,
+                    "dest_ip": f.dest_ip,
+                    "count": f.count,
+                    "summary": f.summary,
+                    "sample_lines": f.sample_lines,
+                }
+                for f in findings
+            ],
+        }
+        args.json_out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,798 @@
+#!/usr/bin/env python3
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Iterable
+
+
+HIGH_RISK_OUTBOUND_PORTS = {22, 23, 3389, 4444, 5555, 5900, 6667, 8443, 9001}
+
+DEFAULT_SUSPICIOUS_IPS = {
+    "198.51.100.26",
+    "203.0.113.19",
+    "192.0.2.71",
+    "198.51.100.51",
+    "185.220.101.4",
+    "45.155.205.233",
+}
+
+SEVERITY_RANK = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
+
+IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+KV_RE = re.compile(r"\b([A-Za-z0-9_-]+)=([^\s]+)")
+BYTES_RE = re.compile(
+    r"\b(?:sent|bytes_out|out_bytes|tx_bytes|bytes)[=:\s]+(\d+)", re.IGNORECASE
+)
+PORT_RE = re.compile(
+    r"\b(?:dport|dst_port|dpt|port)[=:\s]+(\d{1,5})\b", re.IGNORECASE
+)
+USER_RE = re.compile(
+    r"\b(?:user|username|acct|account|dstuser|srcuser)[=:\s]+[\"']?([A-Za-z0-9_.@-]+)[\"']?",
+    re.IGNORECASE,
+)
+
+ISO_TS_RE = re.compile(
+    r"\b(\d{4}[-/]\d{2}[-/]\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)\b"
+)
+SYSLOG_TS_RE = re.compile(
+    r"\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\b"
+)
+
+FAILED_LOGIN_RE = re.compile(
+    r"\b("
+    r"failed\s+(?:login|password|auth(?:entication)?)|"
+    r"authentication\s+failure|"
+    r"invalid\s+user|"
+    r"login\s+failed|"
+    r"unauthorized\s+(?:access|login)|"
+    r"bad\s+password"
+    r")\b",
+    re.IGNORECASE,
+)
+
+SUCCESS_AUTH_RE = re.compile(
+    r"\b("
+    r"accepted\s+(?:password|publickey|keyboard-interactive)|"
+    r"session\s+opened|"
+    r"login\s+(?:succeeded|successful|ok)|"
+    r"authenticated\s+successfully|"
+    r"auth\s*=\s*(?:success|ok|pass)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+DENY_ACTION_RE = re.compile(
+    r"\b(?:action|act|status)[=:\s]*(?:deny|denied|drop|dropped|block|blocked|reject|rejected)\b|"
+    r"\b(?:DENY|DROP|BLOCK|REJECT)\b",
+    re.IGNORECASE,
+)
+
+ALLOW_ACTION_RE = re.compile(
+    r"\b(?:action|act|status)[=:\s]*(?:allow|allowed|permit|permitted|accept|accepted)\b|"
+    r"\b(?:ALLOW|PERMIT|ACCEPT)\b",
+    re.IGNORECASE,
+)
+
+COMPROMISE_KEYWORD_RE = re.compile(
+    r"\b("
+    r"c2|command[-_\s]?and[-_\s]?control|beacon|malware|trojan|ransomware|"
+    r"exfil(?:tration)?|reverse[-_\s]?shell|exploit|webshell|lateral"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass
+class Allowlist:
+    ips: set[str] = field(default_factory=set)
+    users: set[str] = field(default_factory=set)
+
+    def matches(self, src_ip: str, dst_ip: str, user: str) -> bool:
+        if src_ip in self.ips or dst_ip in self.ips:
+            return True
+        if user != "unknown" and user.lower() in self.users:
+            return True
+        return False
+
+
+@dataclass
+class ActorProfile:
+    actor_ip: str
+    total_events: int = 0
+    allowed_count: int = 0
+    denied_count: int = 0
+    failed_auth_count: int = 0
+    success_auth_count: int = 0
+    ti_hit_count: int = 0
+    keyword_hit_count: int = 0
+    total_bytes: int = 0
+    users: set[str] = field(default_factory=set)
+    dest_ips: set[str] = field(default_factory=set)
+    dest_ports: set[int] = field(default_factory=set)
+    behaviors: set[str] = field(default_factory=set)
+    first_seen: str = "unknown"
+    first_dt: datetime | None = None
+    last_seen: str = "unknown"
+    last_dt: datetime | None = None
+
+    def summarize_activity(self) -> str:
+        parts: list[str] = []
+        if self.ti_hit_count:
+            parts.append(f"watchlist IP contact ({self.ti_hit_count}x)")
+        if self.keyword_hit_count:
+            parts.append(f"compromise keyword ({self.keyword_hit_count}x)")
+        if self.failed_auth_count and self.success_auth_count:
+            parts.append(f"failed auth ({self.failed_auth_count}) -> auth success ({self.success_auth_count})")
+        elif self.failed_auth_count:
+            parts.append(f"failed auth bursts ({self.failed_auth_count}x)")
+        if self.denied_count > 0 and len(self.dest_ports) >= 5:
+            parts.append(f"multi-port probes/denies across {len(self.dest_ports)} ports")
+        if self.total_bytes >= 50_000_000:
+            parts.append(f"high data volume ({self.total_bytes:,} bytes)")
+        if not parts:
+            parts.append(f"allowed={self.allowed_count}, denied={self.denied_count}")
+        return "; ".join(parts)
+
+
+@dataclass
+class TriageFinding:
+    severity: str
+    category: str
+    source_ip: str
+    dest_ip: str
+    users: list[str]
+    ports: list[int]
+    summary: str
+    count: int = 1
+    first_seen: str = "unknown"
+    last_seen: str = "unknown"
+    sample_lines: list[str] = field(default_factory=list)
+
+
+def is_valid_ipv4(ip: str) -> bool:
+    parts = ip.split(".")
+    return len(parts) == 4 and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts)
+
+
+def is_private_or_loopback(ip: str) -> bool:
+    if not is_valid_ipv4(ip):
+        return False
+    o1, o2, _, _ = [int(x) for x in ip.split(".")]
+    return (
+        o1 == 10
+        or o1 == 127
+        or (o1 == 172 and 16 <= o2 <= 31)
+        or (o1 == 192 and o2 == 168)
+    )
+
+
+def extract_ips(line: str, kv: dict[str, str]) -> tuple[str, str]:
+    src = (
+        kv.get("src")
+        or kv.get("src_ip")
+        or kv.get("source_ip")
+        or kv.get("ip")
+        or ""
+    )
+    dst = (
+        kv.get("dst")
+        or kv.get("dst_ip")
+        or kv.get("dest_ip")
+        or kv.get("destination_ip")
+        or ""
+    )
+    ips = [ip for ip in IP_RE.findall(line) if is_valid_ipv4(ip)]
+    if not src and ips:
+        src = ips[0]
+    if not dst and len(ips) > 1:
+        dst = ips[1]
+    return src or "unknown", dst or "unknown"
+
+
+def extract_timestamp(line: str, fallback_year: int) -> tuple[str, datetime | None]:
+    iso_match = ISO_TS_RE.search(line)
+    if iso_match:
+        raw_ts = iso_match.group(1)
+        cleaned = raw_ts.replace("Z", "+00:00")
+        try:
+            dt = datetime.fromisoformat(cleaned)
+            return raw_ts, dt.replace(tzinfo=None) if dt.tzinfo else dt
+        except ValueError:
+            return raw_ts, None
+
+    sys_match = SYSLOG_TS_RE.search(line)
+    if sys_match:
+        raw_ts = sys_match.group(1)
+        try:
+            dt = datetime.strptime(f"{fallback_year} {raw_ts}", "%Y %b %d %H:%M:%S")
+            return raw_ts, dt
+        except ValueError:
+            return raw_ts, None
+
+    return "unknown", None
+
+
+def update_time_window(
+    current_first: str,
+    current_first_dt: datetime | None,
+    current_last: str,
+    current_last_dt: datetime | None,
+    raw_ts: str,
+    dt: datetime | None,
+) -> tuple[str, datetime | None, str, datetime | None]:
+    if raw_ts == "unknown":
+        return current_first, current_first_dt, current_last, current_last_dt
+
+    if current_first == "unknown":
+        return raw_ts, dt, raw_ts, dt
+
+    if dt is not None and current_first_dt is not None and dt < current_first_dt:
+        current_first, current_first_dt = raw_ts, dt
+    if dt is not None and current_last_dt is not None and dt > current_last_dt:
+        current_last, current_last_dt = raw_ts, dt
+
+    return current_first, current_first_dt, current_last, current_last_dt
+
+
+def _new_bucket() -> dict[str, object]:
+    return {
+        "count": 0,
+        "max_bytes": 0,
+        "users": set(),
+        "ports": set(),
+        "first_raw": "unknown",
+        "first_dt": None,
+        "last_raw": "unknown",
+        "last_dt": None,
+        "samples": [],
+    }
+
+
+def _record_hit(
+    bucket: dict[str, object],
+    line: str,
+    raw_ts: str,
+    dt: datetime | None,
+    user: str,
+    dport: int,
+    byte_count: int = 0,
+) -> None:
+    bucket["count"] = int(bucket["count"]) + 1
+    bucket["max_bytes"] = max(int(bucket["max_bytes"]), byte_count)
+    if user != "unknown":
+        bucket["users"].add(user)  # type: ignore[attr-defined]
+    if dport > 0:
+        bucket["ports"].add(dport)  # type: ignore[attr-defined]
+
+    f_raw, f_dt, l_raw, l_dt = update_time_window(
+        bucket["first_raw"],  # type: ignore[arg-type]
+        bucket["first_dt"],   # type: ignore[arg-type]
+        bucket["last_raw"],   # type: ignore[arg-type]
+        bucket["last_dt"],    # type: ignore[arg-type]
+        raw_ts,
+        dt,
+    )
+    bucket["first_raw"], bucket["first_dt"] = f_raw, f_dt
+    bucket["last_raw"], bucket["last_dt"] = l_raw, l_dt
+
+    samples: list[str] = bucket["samples"]  # type: ignore[assignment]
+    if len(samples) < 3:
+        samples.append(line)
+
+
+def analyze_log_lines(
+    lines: Iterable[str],
+    suspicious_ips: set[str],
+    allowlist: Allowlist,
+    failed_login_threshold: int = 5,
+    high_bytes_threshold: int = 50_000_000,
+    min_severity: str = "MEDIUM",
+    top_n: int | None = 25,
+) -> tuple[list[TriageFinding], list[ActorProfile], dict[str, int]]:
+    stats = Counter()
+    fallback_year = datetime.now().year
+
+    actors: dict[str, ActorProfile] = {}
+    auth_tracker: dict[tuple[str, str], dict[str, object]] = defaultdict(
+        lambda: {
+            "fail_count": 0,
+            "success_count": 0,
+            "ports": set(),
+            "first_raw": "unknown",
+            "first_dt": None,
+            "last_raw": "unknown",
+            "last_dt": None,
+            "samples": [],
+        }
+    )
+
+    ti_hits: dict[tuple[str, str], dict[str, object]] = defaultdict(_new_bucket)
+    keyword_hits: dict[tuple[str, str], dict[str, object]] = defaultdict(_new_bucket)
+    risky_outbound: dict[tuple[str, str], dict[str, object]] = defaultdict(_new_bucket)
+    large_transfers: dict[tuple[str, str], dict[str, object]] = defaultdict(_new_bucket)
+
+    for raw_line in lines:
+        line = raw_line.rstrip("\r\n")
+        if not line.strip():
+            continue
+        stats["total_lines"] += 1
+
+        kv = {k.lower(): v for k, v in KV_RE.findall(line)}
+        src_ip, dst_ip = extract_ips(line, kv)
+        user_match = USER_RE.search(line)
+        user = user_match.group(1) if user_match else "unknown"
+        raw_ts, dt = extract_timestamp(line, fallback_year)
+
+        port_match = PORT_RE.search(line)
+        dport = int(port_match.group(1)) if port_match else 0
+
+        bytes_match = BYTES_RE.search(line)
+        byte_count = int(bytes_match.group(1)) if bytes_match else 0
+
+        is_denied = bool(DENY_ACTION_RE.search(line))
+        is_allowed = bool(ALLOW_ACTION_RE.search(line))
+        is_failed_login = bool(FAILED_LOGIN_RE.search(line)) or (
+            is_denied
+            and any(tok in line.lower() for tok in ("ssh", "rdp", "auth", "vpn", "login"))
+        )
+        is_success_auth = bool(SUCCESS_AUTH_RE.search(line)) or (
+            is_allowed
+            and any(tok in line.lower() for tok in ("ssh", "rdp", "auth", "vpn", "login"))
+        )
+
+        if is_denied:
+            stats["denied_events"] += 1
+        elif is_allowed:
+            stats["allowed_events"] += 1
+
+        if allowlist.matches(src_ip, dst_ip, user):
+            stats["allowlisted_events"] += 1
+            continue
+
+        # Build per-actor profile for non-allowlisted traffic
+        if src_ip != "unknown":
+            prof = actors.setdefault(src_ip, ActorProfile(actor_ip=src_ip))
+            prof.total_events += 1
+            if is_allowed:
+                prof.allowed_count += 1
+            if is_denied:
+                prof.denied_count += 1
+            if is_failed_login:
+                prof.failed_auth_count += 1
+            if is_success_auth and prof.failed_auth_count > 0:
+                prof.success_auth_count += 1
+            if src_ip in suspicious_ips or dst_ip in suspicious_ips:
+                prof.ti_hit_count += 1
+            if COMPROMISE_KEYWORD_RE.search(line):
+                prof.keyword_hit_count += 1
+            if byte_count > 0:
+                prof.total_bytes += byte_count
+            if user != "unknown":
+                prof.users.add(user)
+            if dst_ip != "unknown":
+                prof.dest_ips.add(dst_ip)
+            if dport > 0:
+                prof.dest_ports.add(dport)
+            prof.first_seen, prof.first_dt, prof.last_seen, prof.last_dt = update_time_window(
+                prof.first_seen, prof.first_dt, prof.last_seen, prof.last_dt, raw_ts, dt
+            )
+
+        # 1. Failed login -> success correlation
+        if is_failed_login or is_success_auth:
+            entry = auth_tracker[(src_ip, user)]
+            f_raw, f_dt, l_raw, l_dt = update_time_window(
+                entry["first_raw"],  # type: ignore[arg-type]
+                entry["first_dt"],   # type: ignore[arg-type]
+                entry["last_raw"],   # type: ignore[arg-type]
+                entry["last_dt"],    # type: ignore[arg-type]
+                raw_ts,
+                dt,
+            )
+            entry["first_raw"], entry["first_dt"] = f_raw, f_dt
+            entry["last_raw"], entry["last_dt"] = l_raw, l_dt
+            if dport > 0:
+                entry["ports"].add(dport)  # type: ignore[attr-defined]
+            samples: list[str] = entry["samples"]  # type: ignore[assignment]
+            if len(samples) < 3:
+                samples.append(line)
+
+            if is_failed_login:
+                stats["failed_auth_events"] += 1
+                entry["fail_count"] = int(entry["fail_count"]) + 1
+            if is_success_auth and int(entry["fail_count"]) > 0:
+                stats["post_fail_success_events"] += 1
+                entry["success_count"] = int(entry["success_count"]) + 1
+
+        # 2. Threat-intel IP matches
+        if src_ip in suspicious_ips or dst_ip in suspicious_ips:
+            stats["ti_ip_hits"] += 1
+            _record_hit(ti_hits[(src_ip, dst_ip)], line, raw_ts, dt, user, dport, byte_count)
+
+        # 3. Compromise/exploit keyword indicators
+        if COMPROMISE_KEYWORD_RE.search(line):
+            stats["keyword_hits"] += 1
+            _record_hit(keyword_hits[(src_ip, dst_ip)], line, raw_ts, dt, user, dport, byte_count)
+
+        # 4. Allowed internal-to-external traffic on high-risk ports
+        if (
+            is_allowed
+            and is_private_or_loopback(src_ip)
+            and not is_private_or_loopback(dst_ip)
+            and dst_ip != "unknown"
+            and dport in HIGH_RISK_OUTBOUND_PORTS
+        ):
+            stats["risky_outbound_events"] += 1
+            _record_hit(risky_outbound[(src_ip, dst_ip)], line, raw_ts, dt, user, dport, byte_count)
+
+        # 5. Large outbound/transfer byte counts
+        if is_allowed and byte_count >= high_bytes_threshold:
+            stats["large_transfer_events"] += 1
+            _record_hit(large_transfers[(src_ip, dst_ip)], line, raw_ts, dt, user, dport, byte_count)
+
+    findings: list[TriageFinding] = []
+
+    for (src_ip, dst_ip), rec in ti_hits.items():
+        ports_sorted = sorted(rec["ports"])  # type: ignore[arg-type]
+        users_sorted = sorted(rec["users"])  # type: ignore[arg-type]
+        port_desc = f"ports {ports_sorted}" if ports_sorted else "port n/a"
+        user_desc = f"users={users_sorted}" if users_sorted else "user=n/a"
+        findings.append(
+            TriageFinding(
+                severity="HIGH",
+                category="TI_MATCH",
+                source_ip=src_ip,
+                dest_ip=dst_ip,
+                users=users_sorted,
+                ports=ports_sorted,
+                summary=f"Watchlist IP activity ({src_ip} -> {dst_ip}) on {port_desc}; {user_desc}",
+                count=int(rec["count"]),
+                first_seen=str(rec["first_raw"]),
+                last_seen=str(rec["last_raw"]),
+                sample_lines=list(rec["samples"]),  # type: ignore[arg-type]
+            )
+        )
+
+    for (src_ip, dst_ip), rec in keyword_hits.items():
+        ports_sorted = sorted(rec["ports"])  # type: ignore[arg-type]
+        users_sorted = sorted(rec["users"])  # type: ignore[arg-type]
+        findings.append(
+            TriageFinding(
+                severity="HIGH",
+                category="KEYWORD_INDICATOR",
+                source_ip=src_ip,
+                dest_ip=dst_ip,
+                users=users_sorted,
+                ports=ports_sorted,
+                summary=f"Compromise/exploit indicator ({src_ip} -> {dst_ip}) on ports {ports_sorted or ['n/a']}",
+                count=int(rec["count"]),
+                first_seen=str(rec["first_raw"]),
+                last_seen=str(rec["last_raw"]),
+                sample_lines=list(rec["samples"]),  # type: ignore[arg-type]
+            )
+        )
+
+    for (src_ip, user), entry in auth_tracker.items():
+        fails = int(entry["fail_count"])
+        successes = int(entry["success_count"])
+        ports_sorted = sorted(entry["ports"])  # type: ignore[arg-type]
+        if successes > 0:
+            findings.append(
+                TriageFinding(
+                    severity="HIGH",
+                    category="AUTH_BREACH_CANDIDATE",
+                    source_ip=src_ip,
+                    dest_ip="n/a",
+                    users=[user] if user != "unknown" else [],
+                    ports=ports_sorted,
+                    summary=f"{fails} failed auth(s) followed by {successes} success(es) from {src_ip} for user '{user}' (ports={ports_sorted or ['n/a']})",
+                    count=fails + successes,
+                    first_seen=str(entry["first_raw"]),
+                    last_seen=str(entry["last_raw"]),
+                    sample_lines=list(entry["samples"]),  # type: ignore[arg-type]
+                )
+            )
+        elif fails >= failed_login_threshold:
+            findings.append(
+                TriageFinding(
+                    severity="LOW",
+                    category="FAILED_LOGIN_NOISE",
+                    source_ip=src_ip,
+                    dest_ip="n/a",
+                    users=[user] if user != "unknown" else [],
+                    ports=ports_sorted,
+                    summary=f"{fails} standalone failed auth(s) from {src_ip} for user '{user}' (no success observed)",
+                    count=fails,
+                    first_seen=str(entry["first_raw"]),
+                    last_seen=str(entry["last_raw"]),
+                    sample_lines=list(entry["samples"]),  # type: ignore[arg-type]
+                )
+            )
+
+    for (src_ip, dst_ip), rec in large_transfers.items():
+        ports_sorted = sorted(rec["ports"])  # type: ignore[arg-type]
+        users_sorted = sorted(rec["users"])  # type: ignore[arg-type]
+        findings.append(
+            TriageFinding(
+                severity="MEDIUM",
+                category="EXFIL_VOLUME",
+                source_ip=src_ip,
+                dest_ip=dst_ip,
+                users=users_sorted,
+                ports=ports_sorted,
+                summary=f"High-volume outbound transfer up to {int(rec['max_bytes']):,} bytes ({src_ip} -> {dst_ip}) on ports {ports_sorted or ['n/a']}",
+                count=int(rec["count"]),
+                first_seen=str(rec["first_raw"]),
+                last_seen=str(rec["last_raw"]),
+                sample_lines=list(rec["samples"]),  # type: ignore[arg-type]
+            )
+        )
+
+    for (src_ip, dst_ip), rec in risky_outbound.items():
+        ports_sorted = sorted(rec["ports"])  # type: ignore[arg-type]
+        users_sorted = sorted(rec["users"])  # type: ignore[arg-type]
+        findings.append(
+            TriageFinding(
+                severity="MEDIUM",
+                category="SUSPICIOUS_OUTBOUND",
+                source_ip=src_ip,
+                dest_ip=dst_ip,
+                users=users_sorted,
+                ports=ports_sorted,
+                summary=f"Allowed internal->external traffic ({src_ip} -> {dst_ip}) on high-risk port(s) {ports_sorted}",
+                count=int(rec["count"]),
+                first_seen=str(rec["first_raw"]),
+                last_seen=str(rec["last_raw"]),
+                sample_lines=list(rec["samples"]),  # type: ignore[arg-type]
+            )
+        )
+
+    min_rank = SEVERITY_RANK.get(min_severity.upper(), 2)
+    filtered = [f for f in findings if SEVERITY_RANK.get(f.severity, 9) <= min_rank]
+    filtered.sort(key=lambda f: (SEVERITY_RANK.get(f.severity, 9), -f.count))
+
+    if top_n is not None and top_n > 0:
+        filtered = filtered[:top_n]
+
+    ranked_actors = sorted(
+        actors.values(),
+        key=lambda a: (
+            -(a.ti_hit_count * 100 + a.keyword_hit_count * 100 + a.success_auth_count * 80 + (1 if a.total_bytes >= high_bytes_threshold else 0) * 40 + a.total_events),
+        ),
+    )
+
+    stats["findings_before_filter"] = len(findings)
+    stats["findings_reported"] = len(filtered)
+    stats["unique_actors_seen"] = len(actors)
+    return filtered, ranked_actors, dict(stats)
+
+
+def format_report(
+    log_path: str,
+    findings: list[TriageFinding],
+    actor_profiles: list[ActorProfile],
+    stats: dict[str, int],
+    min_severity: str,
+    top_n: int | None,
+) -> str:
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cap_label = str(top_n) if top_n else "all"
+    lines = [
+        "=" * 80,
+        "SOC FIREWALL & AUTH LOG TRIAGE REPORT (WHO & WHAT)",
+        f"Generated : {now_str}",
+        f"Log Source: {log_path}",
+        f"Filters   : min_severity={min_severity.upper()} | top_n={cap_label}",
+        "=" * 80,
+        "SUMMARY COUNTS",
+        f"  Lines processed          : {stats.get('total_lines', 0):,}",
+        f"  Allowlisted/skipped lines: {stats.get('allowlisted_events', 0):,}",
+        f"  Unique source IPs seen   : {stats.get('unique_actors_seen', 0):,}",
+        f"  Allowed events           : {stats.get('allowed_events', 0):,}",
+        f"  Denied/dropped events    : {stats.get('denied_events', 0):,}",
+        f"  Failed auth indicators   : {stats.get('failed_auth_events', 0):,}",
+        f"  Post-fail success events : {stats.get('post_fail_success_events', 0):,}",
+        f"  Watchlist IP hits        : {stats.get('ti_ip_hits', 0):,}",
+        f"  Compromise keyword hits  : {stats.get('keyword_hits', 0):,}",
+        f"  Risky outbound sessions  : {stats.get('risky_outbound_events', 0):,}",
+        f"  Large transfers          : {stats.get('large_transfer_events', 0):,}",
+        f"  Findings (pre/post-filter): {stats.get('findings_before_filter', 0):,} / {stats.get('findings_reported', 0):,}",
+        "-" * 80,
+        "TOP ACTIONABLE FINDINGS",
+    ]
+
+    if not findings:
+        lines.append("  No findings matched the active severity/threshold/allowlist filters.")
+    else:
+        for idx, f in enumerate(findings, start=1):
+            users_str = ", ".join(f.users) if f.users else "none parsed"
+            ports_str = ", ".join(str(p) for p in f.ports) if f.ports else "none parsed"
+            lines.extend(
+                [
+                    f"[{idx}] [{f.severity}] {f.category} | Hits: {f.count}",
+                    f"    Who (Src->Dst) : {f.source_ip} -> {f.dest_ip} | Users: {users_str}",
+                    f"    What (Ports)   : {ports_str} | Window: {f.first_seen} --> {f.last_seen}",
+                    f"    Behavior       : {f.summary}",
+                    "    Sample Log(s):",
+                ]
+            )
+            for sample in f.sample_lines:
+                lines.append(f"      > {sample}")
+            lines.append("-" * 80)
+
+    lines.append("ACTOR ACTIVITY PROFILES (TOP 10 BY SIGNAL)")
+    for prof in actor_profiles[:10]:
+        users_str = ", ".join(sorted(prof.users)) if prof.users else "-"
+        ports_str = ", ".join(str(p) for p in sorted(prof.dest_ports)[:10]) if prof.dest_ports else "-"
+        lines.extend(
+            [
+                f"  Actor IP : {prof.actor_ip} ({prof.total_events} events | {prof.first_seen} --> {prof.last_seen})",
+                f"    Users  : {users_str} | Dest IPs: {len(prof.dest_ips)} | Ports: {ports_str}",
+                f"    Activity: {prof.summarize_activity()}",
+            ]
+        )
+
+    lines.extend(
+        [
+            "-" * 80,
+            "ANALYST NEXT STEPS: Match actor IPs/users to asset owners & identity logs,",
+            "verify whether watchlist IPs were contacted outbound or inbound, and check",
+            "processes/commands around the first_seen -> last_seen window.",
+            "=" * 80,
+        ]
+    )
+    return "\n".join(lines)
+
+
+def load_ip_list(filepath: Path | None) -> set[str]:
+    ips = set(DEFAULT_SUSPICIOUS_IPS)
+    if filepath and filepath.exists():
+        for line in filepath.read_text(encoding="utf-8", errors="replace").splitlines():
+            ip = line.strip()
+            if is_valid_ipv4(ip):
+                ips.add(ip)
+    return ips
+
+
+def load_allowlist(filepath: Path | None) -> Allowlist:
+    allow = Allowlist()
+    if not filepath or not filepath.exists():
+        return allow
+    for raw in filepath.read_text(encoding="utf-8", errors="replace").splitlines():
+        entry = raw.strip()
+        if not entry or entry.startswith("#"):
+            continue
+        if entry.lower().startswith("user:"):
+            allow.users.add(entry.split(":", 1)[1].strip().lower())
+        elif is_valid_ipv4(entry):
+            allow.ips.add(entry)
+    return allow
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Triage a text firewall log file with actor profiling, correlation, allowlisting, and top-N filters."
+    )
+    parser.add_argument("logfile", type=Path, help="Path to the text firewall log file")
+    parser.add_argument(
+        "--ti-file",
+        type=Path,
+        default=None,
+        help="Optional newline-delimited file of additional suspicious/watchlist IPv4 addresses",
+    )
+    parser.add_argument(
+        "--allowlist-file",
+        type=Path,
+        default=None,
+        help="Optional file of benign IPv4s or 'user:<name>' entries to exclude from findings",
+    )
+    parser.add_argument(
+        "--failed-threshold",
+        type=int,
+        default=5,
+        help="Minimum standalone failed auth attempts to record as LOW noise (default: 5)",
+    )
+    parser.add_argument(
+        "--bytes-threshold",
+        type=int,
+        default=50_000_000,
+        help="Byte count threshold for large transfer alerts (default: 50000000)",
+    )
+    parser.add_argument(
+        "--min-severity",
+        choices=["HIGH", "MEDIUM", "LOW"],
+        default="MEDIUM",
+        help="Minimum finding severity to display (default: MEDIUM)",
+    )
+    parser.add_argument(
+        "--top",
+        type=int,
+        default=25,
+        help="Cap output to the top N findings after sorting (default: 25; use 0 for unlimited)",
+    )
+    parser.add_argument(
+        "--json-out",
+        type=Path,
+        default=None,
+        help="Optional path to write structured JSON findings and actor profiles",
+    )
+    args = parser.parse_args()
+
+    if not args.logfile.exists():
+        raise SystemExit(f"Error: log file not found: {args.logfile}")
+
+    suspicious_ips = load_ip_list(args.ti_file)
+    allowlist = load_allowlist(args.allowlist_file)
+    top_n = args.top if args.top and args.top > 0 else None
+
+    with args.logfile.open("r", encoding="utf-8", errors="replace") as fh:
+        findings, actor_profiles, stats = analyze_log_lines(
+            fh,
+            suspicious_ips=suspicious_ips,
+            allowlist=allowlist,
+            failed_login_threshold=args.failed_threshold,
+            high_bytes_threshold=args.bytes_threshold,
+            min_severity=args.min_severity,
+            top_n=top_n,
+        )
+
+    report = format_report(
+        str(args.logfile), findings, actor_profiles, stats, args.min_severity, top_n
+    )
+    print(report)
+
+    if args.json_out:
+        payload = {
+            "log_source": str(args.logfile),
+            "generated_at": datetime.now().isoformat(),
+            "watchlist_ips": sorted(suspicious_ips),
+            "filters": {"min_severity": args.min_severity.upper(), "top_n": top_n},
+            "stats": stats,
+            "findings": [
+                {
+                    "severity": f.severity,
+                    "category": f.category,
+                    "source_ip": f.source_ip,
+                    "dest_ip": f.dest_ip,
+                    "users": f.users,
+                    "ports": f.ports,
+                    "count": f.count,
+                    "first_seen": f.first_seen,
+                    "last_seen": f.last_seen,
+                    "summary": f.summary,
+                    "sample_lines": f.sample_lines,
+                }
+                for f in findings
+            ],
+            "top_actors": [
+                {
+                    "actor_ip": a.actor_ip,
+                    "total_events": a.total_events,
+                    "allowed_count": a.allowed_count,
+                    "denied_count": a.denied_count,
+                    "failed_auth_count": a.failed_auth_count,
+                    "success_auth_count": a.success_auth_count,
+                    "ti_hit_count": a.ti_hit_count,
+                    "keyword_hit_count": a.keyword_hit_count,
+                    "total_bytes": a.total_bytes,
+                    "users": sorted(a.users),
+                    "dest_ip_count": len(a.dest_ips),
+                    "dest_ports": sorted(a.dest_ports),
+                    "first_seen": a.first_seen,
+                    "last_seen": a.last_seen,
+                    "activity_summary": a.summarize_activity(),
+                }
+                for a in actor_profiles[:25]
+            ],
+        }
+        args.json_out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

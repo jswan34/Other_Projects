@@ -1,0 +1,282 @@
+PS C:\Users\Justin\OneDrive\Desktop\SOC Analysis Logs> python pythonfirewall3 firewall_traffic.log
+================================================================================
+SOC FIREWALL & AUTH LOG TRIAGE REPORT (WHO & WHAT)
+Generated : 2026-12-16 22:41:21
+Log Source: firewall_traffic.log
+Filters   : min_severity=MEDIUM | top_n=25
+================================================================================
+SUMMARY COUNTS
+  Lines processed          : 394,170
+  Allowlisted/skipped lines: 0
+  Unique source IPs seen   : 197
+  Allowed events           : 197,337
+  Denied/dropped events    : 196,833
+  Failed auth indicators   : 55,132
+  Post-fail success events : 57,217
+  Watchlist IP hits        : 8,106
+  Compromise keyword hits  : 0
+  Risky outbound sessions  : 0
+  Large transfers          : 0
+  Findings (pre/post-filter): 217 / 25
+--------------------------------------------------------------------------------
+TOP ACTIONABLE FINDINGS
+[1] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 633
+    Who (Src->Dst) : 192.0.2.16 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:00:21.560000Z --> 2026-08-04T12:01:41.060000Z
+    Behavior       : 314 failed auth(s) followed by 319 success(es) from 192.0.2.16 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:00:21.560000Z firewall=FW-EDGE-01 src_ip=192.0.2.16 src_port=5007 dst_ip=172.16.10.5 dst_port=22 protocol=TCP service=SSH action=DROP rule=FW-IPS-3010 packets=8249 bytes=39722788 tcp_flags="FIN" src_zone=Internet dst_zone=DMZ severity=MEDIUM attack="BLOCKED_COUNTRY" severity="MEDIUM"
+      > 2026-08-04T00:02:50.060000Z firewall=FW-EDGE-01 src_ip=192.0.2.16 src_port=47109 dst_ip=10.0.0.10 dst_port=22 protocol=UDP service=SSH action=ALLOW rule=ALLOW-WEB packets=104 bytes=236558 tcp_flags="FIN,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:03:14.920000Z firewall=FW-EDGE-01 src_ip=192.0.2.16 src_port=35008 dst_ip=10.0.0.20 dst_port=3389 protocol=ICMP service=RDP action=ALLOW rule=ALLOW-OUTBOUND packets=11 bytes=53113 tcp_flags="ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[2] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 632
+    Who (Src->Dst) : 203.0.113.52 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:02:11.670000Z --> 2026-08-04T12:02:32.870000Z
+    Behavior       : 305 failed auth(s) followed by 327 success(es) from 203.0.113.52 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:02:11.670000Z firewall=FW-EDGE-01 src_ip=203.0.113.52 src_port=51920 dst_ip=10.0.2.25 dst_port=443 protocol=TCP service=HTTPS action=DENY rule=FW-IDS-2004 packets=12107 bytes=11707520 tcp_flags="URG" src_zone=Internet dst_zone=DMZ severity=CRITICAL attack="BRUTE_FORCE_SSH" severity="CRITICAL"
+      > 2026-08-04T00:03:31.090000Z firewall=FW-EDGE-01 src_ip=203.0.113.52 src_port=20414 dst_ip=172.16.10.5 dst_port=3389 protocol=UDP service=RDP action=ALLOW rule=ALLOW-OUTBOUND packets=278 bytes=258225 tcp_flags="NONE" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:04:16.960000Z firewall=FW-EDGE-01 src_ip=203.0.113.52 src_port=4240 dst_ip=10.0.0.10 dst_port=3389 protocol=UDP service=RDP action=ALLOW rule=DENY-DEFAULT packets=218 bytes=99175 tcp_flags="ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[3] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 627
+    Who (Src->Dst) : 192.0.2.23 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:02:29.490000Z --> 2026-08-04T12:02:15.710000Z
+    Behavior       : 303 failed auth(s) followed by 324 success(es) from 192.0.2.23 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:02:29.490000Z firewall=FW-EDGE-01 src_ip=192.0.2.23 src_port=19577 dst_ip=172.16.10.5 dst_port=22 protocol=ICMP service=SSH action=ALLOW rule=ALLOW-OUTBOUND packets=162 bytes=376390 tcp_flags="ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:03:22.290000Z firewall=FW-EDGE-01 src_ip=192.0.2.23 src_port=14211 dst_ip=10.0.0.10 dst_port=22 protocol=TCP service=SSH action=DROP rule=FW-IDS-1001 packets=1700 bytes=21699261 tcp_flags="RST" src_zone=Internet dst_zone=DMZ severity=CRITICAL attack="UDP_FLOOD" severity="CRITICAL"
+      > 2026-08-04T00:03:23.060000Z firewall=FW-EDGE-01 src_ip=192.0.2.23 src_port=9335 dst_ip=10.0.1.15 dst_port=3389 protocol=UDP service=RDP action=ALLOW rule=ALLOW-DNS packets=538 bytes=80184 tcp_flags="NONE" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[4] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 625
+    Who (Src->Dst) : 192.0.2.77 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:00:02.310000Z --> 2026-08-04T11:59:31.700000Z
+    Behavior       : 298 failed auth(s) followed by 327 success(es) from 192.0.2.77 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:00:02.310000Z firewall=FW-EDGE-01 src_ip=192.0.2.77 src_port=45867 dst_ip=10.0.0.20 dst_port=3389 protocol=TCP service=RDP action=DROP rule=FW-OUT-4012 packets=36097 bytes=43119584 tcp_flags="URG" src_zone=Internet dst_zone=DMZ severity=CRITICAL attack="SYN_FLOOD" severity="CRITICAL"
+      > 2026-08-04T00:03:31.530000Z firewall=FW-EDGE-01 src_ip=192.0.2.77 src_port=43515 dst_ip=10.0.0.20 dst_port=443 protocol=ICMP service=HTTPS action=DENY rule=FW-IDS-2004 packets=45935 bytes=18480153 tcp_flags="URG" src_zone=Internet dst_zone=DMZ severity=HIGH attack="RDP_SCAN" severity="HIGH"
+      > 2026-08-04T00:04:21.580000Z firewall=FW-EDGE-01 src_ip=192.0.2.77 src_port=1228 dst_ip=10.0.0.20 dst_port=22 protocol=ICMP service=SSH action=ALLOW rule=ALLOW-OUTBOUND packets=320 bytes=161501 tcp_flags="PSH,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[5] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 625
+    Who (Src->Dst) : 192.0.2.70 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:00:43.010000Z --> 2026-08-04T12:00:51.670000Z
+    Behavior       : 299 failed auth(s) followed by 326 success(es) from 192.0.2.70 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:00:43.010000Z firewall=FW-EDGE-01 src_ip=192.0.2.70 src_port=59115 dst_ip=10.0.0.20 dst_port=22 protocol=ICMP service=SSH action=ALLOW rule=DENY-DEFAULT packets=727 bytes=48428 tcp_flags="PSH,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:06:46.010000Z firewall=FW-EDGE-01 src_ip=192.0.2.70 src_port=65163 dst_ip=10.0.0.20 dst_port=3306 protocol=ICMP service=MYSQL action=DENY rule=FW-IPS-3010 packets=20191 bytes=47622887 tcp_flags="FIN" src_zone=Internet dst_zone=DMZ severity=HIGH attack="BRUTE_FORCE_RDP" severity="HIGH"
+      > 2026-08-04T00:07:56.520000Z firewall=FW-EDGE-01 src_ip=192.0.2.70 src_port=60205 dst_ip=172.16.10.5 dst_port=22 protocol=TCP service=SSH action=ALLOW rule=ALLOW-DNS packets=236 bytes=12803 tcp_flags="SYN" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[6] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 625
+    Who (Src->Dst) : 198.51.100.55 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:00:52.360000Z --> 2026-08-04T12:02:24.620000Z
+    Behavior       : 297 failed auth(s) followed by 328 success(es) from 198.51.100.55 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:00:52.360000Z firewall=FW-EDGE-01 src_ip=198.51.100.55 src_port=29459 dst_ip=10.0.0.10 dst_port=3389 protocol=TCP service=RDP action=ALLOW rule=DENY-DEFAULT packets=85 bytes=421434 tcp_flags="ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:00:53.130000Z firewall=FW-EDGE-01 src_ip=198.51.100.55 src_port=3146 dst_ip=10.0.0.20 dst_port=22 protocol=TCP service=SSH action=DENY rule=ALLOW-WEB packets=161 bytes=124437 tcp_flags="ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:01:16.780000Z firewall=FW-EDGE-01 src_ip=198.51.100.55 src_port=31875 dst_ip=10.0.0.10 dst_port=22 protocol=ICMP service=SSH action=ALLOW rule=ALLOW-WEB packets=435 bytes=482470 tcp_flags="ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[7] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 624
+    Who (Src->Dst) : 192.0.2.24 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:02:03.420000Z --> 2026-08-04T12:02:33.750000Z
+    Behavior       : 302 failed auth(s) followed by 322 success(es) from 192.0.2.24 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:02:03.420000Z firewall=FW-EDGE-01 src_ip=192.0.2.24 src_port=31173 dst_ip=10.0.2.25 dst_port=53 protocol=UDP service=DNS action=DENY rule=FW-IDS-2004 packets=19058 bytes=1567847 tcp_flags="URG" src_zone=Internet dst_zone=DMZ severity=HIGH attack="RDP_SCAN" severity="HIGH"
+      > 2026-08-04T00:04:18.170000Z firewall=FW-EDGE-01 src_ip=192.0.2.24 src_port=13043 dst_ip=10.0.0.10 dst_port=8080 protocol=UDP service=HTTP-ALT action=DENY rule=FW-OUT-4012 packets=12253 bytes=71341 tcp_flags="URG" src_zone=Internet dst_zone=DMZ severity=CRITICAL attack="BRUTE_FORCE_RDP" severity="CRITICAL"
+      > 2026-08-04T00:04:50.840000Z firewall=FW-EDGE-01 src_ip=192.0.2.24 src_port=2873 dst_ip=172.16.10.5 dst_port=22 protocol=TCP service=SSH action=ALLOW rule=DENY-DEFAULT packets=583 bytes=314414 tcp_flags="PSH,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[8] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 623
+    Who (Src->Dst) : 203.0.113.51 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:00:02.090000Z --> 2026-08-04T12:02:14.610000Z
+    Behavior       : 290 failed auth(s) followed by 333 success(es) from 203.0.113.51 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:00:02.090000Z firewall=FW-EDGE-01 src_ip=203.0.113.51 src_port=52844 dst_ip=10.0.0.10 dst_port=3389 protocol=TCP service=RDP action=DROP rule=FW-OUT-4012 packets=42503 bytes=2840141 tcp_flags="NONE" src_zone=Internet dst_zone=DMZ severity=HIGH attack="UDP_FLOOD" severity="HIGH"
+      > 2026-08-04T00:01:51.540000Z firewall=FW-EDGE-01 src_ip=203.0.113.51 src_port=36980 dst_ip=172.16.10.5 dst_port=3389 protocol=ICMP service=RDP action=DENY rule=ALLOW-DNS packets=649 bytes=24305 tcp_flags="SYN" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:02:42.800000Z firewall=FW-EDGE-01 src_ip=203.0.113.51 src_port=12662 dst_ip=10.0.2.25 dst_port=22 protocol=TCP service=SSH action=ALLOW rule=ALLOW-DNS packets=824 bytes=149984 tcp_flags="FIN,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[9] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 622
+    Who (Src->Dst) : 203.0.113.28 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:00:50.050000Z --> 2026-08-04T11:59:56.890000Z
+    Behavior       : 310 failed auth(s) followed by 312 success(es) from 203.0.113.28 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:00:50.050000Z firewall=FW-EDGE-01 src_ip=203.0.113.28 src_port=50340 dst_ip=10.0.2.25 dst_port=22 protocol=ICMP service=SSH action=DENY rule=FW-IDS-2004 packets=22159 bytes=20247627 tcp_flags="SYN" src_zone=Internet dst_zone=DMZ severity=CRITICAL attack="MALWARE_TRAFFIC" severity="CRITICAL"
+      > 2026-08-04T00:07:38.700000Z firewall=FW-EDGE-01 src_ip=203.0.113.28 src_port=28073 dst_ip=10.0.0.10 dst_port=22 protocol=UDP service=SSH action=ALLOW rule=ALLOW-OUTBOUND packets=92 bytes=469071 tcp_flags="ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:07:59.820000Z firewall=FW-EDGE-01 src_ip=203.0.113.28 src_port=51390 dst_ip=10.0.0.20 dst_port=22 protocol=UDP service=SSH action=DENY rule=FW-IPS-3010 packets=5291 bytes=18138366 tcp_flags="FIN" src_zone=Internet dst_zone=DMZ severity=CRITICAL attack="TOR_EXIT_NODE" severity="CRITICAL"
+--------------------------------------------------------------------------------
+[10] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 622
+    Who (Src->Dst) : 192.0.2.60 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:01:42.520000Z --> 2026-08-04T11:58:46.050000Z
+    Behavior       : 318 failed auth(s) followed by 304 success(es) from 192.0.2.60 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:01:42.520000Z firewall=FW-EDGE-01 src_ip=192.0.2.60 src_port=4651 dst_ip=10.0.1.15 dst_port=3389 protocol=TCP service=RDP action=ALLOW rule=DENY-DEFAULT packets=199 bytes=102099 tcp_flags="SYN" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:01:46.810000Z firewall=FW-EDGE-01 src_ip=192.0.2.60 src_port=1634 dst_ip=10.0.0.20 dst_port=22 protocol=TCP service=SSH action=DROP rule=FW-IDS-2004 packets=15469 bytes=2664674 tcp_flags="URG" src_zone=Internet dst_zone=DMZ severity=MEDIUM attack="UDP_FLOOD" severity="MEDIUM"
+      > 2026-08-04T00:02:33.450000Z firewall=FW-EDGE-01 src_ip=192.0.2.60 src_port=31183 dst_ip=172.16.10.5 dst_port=22 protocol=TCP service=SSH action=ALLOW rule=DENY-DEFAULT packets=615 bytes=174099 tcp_flags="FIN,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[11] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 619
+    Who (Src->Dst) : 203.0.113.38 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:00:38.500000Z --> 2026-08-04T12:02:22.420000Z
+    Behavior       : 300 failed auth(s) followed by 319 success(es) from 203.0.113.38 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:00:38.500000Z firewall=FW-EDGE-01 src_ip=203.0.113.38 src_port=49535 dst_ip=10.0.2.25 dst_port=22 protocol=UDP service=SSH action=ALLOW rule=ALLOW-WEB packets=430 bytes=346187 tcp_flags="FIN,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:01:17.880000Z firewall=FW-EDGE-01 src_ip=203.0.113.38 src_port=20358 dst_ip=172.16.10.5 dst_port=3389 protocol=UDP service=RDP action=ALLOW rule=ALLOW-OUTBOUND packets=314 bytes=483899 tcp_flags="NONE" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:05:11.410000Z firewall=FW-EDGE-01 src_ip=203.0.113.38 src_port=64526 dst_ip=172.16.10.5 dst_port=22 protocol=ICMP service=SSH action=ALLOW rule=ALLOW-OUTBOUND packets=391 bytes=475731 tcp_flags="NONE" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[12] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 619
+    Who (Src->Dst) : 203.0.113.26 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:01:00.500000Z --> 2026-08-04T12:02:30.450000Z
+    Behavior       : 293 failed auth(s) followed by 326 success(es) from 203.0.113.26 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:01:00.500000Z firewall=FW-EDGE-01 src_ip=203.0.113.26 src_port=62523 dst_ip=10.0.0.10 dst_port=22 protocol=UDP service=SSH action=ALLOW rule=DENY-DEFAULT packets=928 bytes=47558 tcp_flags="FIN,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:01:55.940000Z firewall=FW-EDGE-01 src_ip=203.0.113.26 src_port=24616 dst_ip=172.16.10.5 dst_port=22 protocol=UDP service=SSH action=ALLOW rule=ALLOW-DNS packets=521 bytes=169173 tcp_flags="FIN,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:02:45.220000Z firewall=FW-EDGE-01 src_ip=203.0.113.26 src_port=21933 dst_ip=10.0.1.15 dst_port=22 protocol=ICMP service=SSH action=ALLOW rule=ALLOW-WEB packets=595 bytes=448566 tcp_flags="ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[13] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 613
+    Who (Src->Dst) : 203.0.113.2 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:03:19.540000Z --> 2026-08-04T12:01:01.900000Z
+    Behavior       : 284 failed auth(s) followed by 329 success(es) from 203.0.113.2 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:03:19.540000Z firewall=FW-EDGE-01 src_ip=203.0.113.2 src_port=32302 dst_ip=10.0.0.20 dst_port=3389 protocol=TCP service=RDP action=ALLOW rule=DENY-DEFAULT packets=26 bytes=410339 tcp_flags="NONE" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:03:27.350000Z firewall=FW-EDGE-01 src_ip=203.0.113.2 src_port=63030 dst_ip=10.0.0.20 dst_port=3389 protocol=TCP service=RDP action=ALLOW rule=DENY-DEFAULT packets=35 bytes=210922 tcp_flags="NONE" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:05:46.390000Z firewall=FW-EDGE-01 src_ip=203.0.113.2 src_port=8143 dst_ip=10.0.1.15 dst_port=22 protocol=ICMP service=SSH action=ALLOW rule=ALLOW-DNS packets=774 bytes=389966 tcp_flags="NONE" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[14] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 611
+    Who (Src->Dst) : 198.51.100.13 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:00:12.100000Z --> 2026-08-04T12:01:10.590000Z
+    Behavior       : 303 failed auth(s) followed by 308 success(es) from 198.51.100.13 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:00:12.100000Z firewall=FW-EDGE-01 src_ip=198.51.100.13 src_port=49126 dst_ip=10.0.0.20 dst_port=3389 protocol=ICMP service=RDP action=ALLOW rule=ALLOW-OUTBOUND packets=16 bytes=157753 tcp_flags="SYN" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:00:29.480000Z firewall=FW-EDGE-01 src_ip=198.51.100.13 src_port=9246 dst_ip=10.0.1.15 dst_port=8080 protocol=UDP service=HTTP-ALT action=DENY rule=FW-OUT-4012 packets=45149 bytes=12440055 tcp_flags="FIN" src_zone=Internet dst_zone=DMZ severity=HIGH attack="BRUTE_FORCE_SSH" severity="HIGH"
+      > 2026-08-04T00:01:04.350000Z firewall=FW-EDGE-01 src_ip=198.51.100.13 src_port=4788 dst_ip=10.0.0.10 dst_port=22 protocol=UDP service=SSH action=ALLOW rule=DENY-DEFAULT packets=23 bytes=10617 tcp_flags="PSH,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[15] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 609
+    Who (Src->Dst) : 203.0.113.6 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:01:09.190000Z --> 2026-08-04T12:00:00.410000Z
+    Behavior       : 304 failed auth(s) followed by 305 success(es) from 203.0.113.6 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:01:09.190000Z firewall=FW-EDGE-01 src_ip=203.0.113.6 src_port=12420 dst_ip=10.0.0.10 dst_port=22 protocol=ICMP service=SSH action=ALLOW rule=ALLOW-DNS packets=303 bytes=317471 tcp_flags="ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:01:40.760000Z firewall=FW-EDGE-01 src_ip=203.0.113.6 src_port=60427 dst_ip=10.0.0.10 dst_port=443 protocol=ICMP service=HTTPS action=DENY rule=FW-IDS-1001 packets=25565 bytes=4021907 tcp_flags="RST" src_zone=Internet dst_zone=DMZ severity=MEDIUM attack="RDP_SCAN" severity="MEDIUM"
+      > 2026-08-04T00:03:37.360000Z firewall=FW-EDGE-01 src_ip=203.0.113.6 src_port=8291 dst_ip=10.0.0.10 dst_port=443 protocol=ICMP service=HTTPS action=DENY rule=FW-IPS-3010 packets=2607 bytes=12945590 tcp_flags="SYN" src_zone=Internet dst_zone=DMZ severity=HIGH attack="RDP_SCAN" severity="HIGH"
+--------------------------------------------------------------------------------
+[16] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 608
+    Who (Src->Dst) : 203.0.113.32 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:00:04.180000Z --> 2026-08-04T12:00:02.060000Z
+    Behavior       : 293 failed auth(s) followed by 315 success(es) from 203.0.113.32 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:00:04.180000Z firewall=FW-EDGE-01 src_ip=203.0.113.32 src_port=61308 dst_ip=10.0.0.10 dst_port=3389 protocol=ICMP service=RDP action=DENY rule=FW-IPS-3010 packets=18816 bytes=21758712 tcp_flags="RST" src_zone=Internet dst_zone=DMZ severity=MEDIUM attack="TOR_EXIT_NODE" severity="MEDIUM"
+      > 2026-08-04T00:06:43.480000Z firewall=FW-EDGE-01 src_ip=203.0.113.32 src_port=16448 dst_ip=10.0.0.20 dst_port=22 protocol=TCP service=SSH action=ALLOW rule=ALLOW-WEB packets=171 bytes=313039 tcp_flags="SYN" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:07:25.390000Z firewall=FW-EDGE-01 src_ip=203.0.113.32 src_port=45937 dst_ip=10.0.0.20 dst_port=8080 protocol=TCP service=HTTP-ALT action=DENY rule=FW-IPS-3010 packets=21706 bytes=19635279 tcp_flags="NONE" src_zone=Internet dst_zone=DMZ severity=HIGH attack="BRUTE_FORCE_SSH" severity="HIGH"
+--------------------------------------------------------------------------------
+[17] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 608
+    Who (Src->Dst) : 198.51.100.9 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:01:13.700000Z --> 2026-08-04T11:59:57.110000Z
+    Behavior       : 308 failed auth(s) followed by 300 success(es) from 198.51.100.9 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:01:13.700000Z firewall=FW-EDGE-01 src_ip=198.51.100.9 src_port=43478 dst_ip=10.0.0.10 dst_port=22 protocol=ICMP service=SSH action=DROP rule=FW-OUT-4012 packets=37665 bytes=12586209 tcp_flags="SYN,ACK" src_zone=Internet dst_zone=DMZ severity=CRITICAL attack="ICMP_FLOOD" severity="CRITICAL"
+      > 2026-08-04T00:02:06.280000Z firewall=FW-EDGE-01 src_ip=198.51.100.9 src_port=19840 dst_ip=10.0.1.15 dst_port=3389 protocol=ICMP service=RDP action=ALLOW rule=ALLOW-DNS packets=714 bytes=94483 tcp_flags="NONE" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:06:43.700000Z firewall=FW-EDGE-01 src_ip=198.51.100.9 src_port=49859 dst_ip=10.0.1.15 dst_port=22 protocol=TCP service=SSH action=ALLOW rule=ALLOW-OUTBOUND packets=993 bytes=476166 tcp_flags="SYN" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[18] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 607
+    Who (Src->Dst) : 203.0.113.49 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:01:52.090000Z --> 2026-08-04T12:01:47.330000Z
+    Behavior       : 301 failed auth(s) followed by 306 success(es) from 203.0.113.49 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:01:52.090000Z firewall=FW-EDGE-01 src_ip=203.0.113.49 src_port=40599 dst_ip=10.0.1.15 dst_port=22 protocol=UDP service=SSH action=DROP rule=FW-IDS-2004 packets=45658 bytes=5547245 tcp_flags="NONE" src_zone=Internet dst_zone=DMZ severity=MEDIUM attack="SPOOFED_SOURCE" severity="MEDIUM"
+      > 2026-08-04T00:05:40.670000Z firewall=FW-EDGE-01 src_ip=203.0.113.49 src_port=57303 dst_ip=172.16.10.5 dst_port=22 protocol=ICMP service=SSH action=ALLOW rule=DENY-DEFAULT packets=741 bytes=310372 tcp_flags="PSH,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:12:00.170000Z firewall=FW-EDGE-01 src_ip=203.0.113.49 src_port=22770 dst_ip=10.0.2.25 dst_port=22 protocol=UDP service=SSH action=ALLOW rule=ALLOW-DNS packets=536 bytes=44680 tcp_flags="ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[19] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 605
+    Who (Src->Dst) : 192.0.2.28 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:02:49.180000Z --> 2026-08-04T12:02:30.670000Z
+    Behavior       : 291 failed auth(s) followed by 314 success(es) from 192.0.2.28 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:02:49.180000Z firewall=FW-EDGE-01 src_ip=192.0.2.28 src_port=11458 dst_ip=172.16.10.5 dst_port=53 protocol=TCP service=DNS action=DENY rule=FW-OUT-4012 packets=30437 bytes=42367247 tcp_flags="RST" src_zone=Internet dst_zone=DMZ severity=MEDIUM attack="BRUTE_FORCE_SSH" severity="MEDIUM"
+      > 2026-08-04T00:03:43.630000Z firewall=FW-EDGE-01 src_ip=192.0.2.28 src_port=59180 dst_ip=10.0.1.15 dst_port=22 protocol=ICMP service=SSH action=DENY rule=DENY-DEFAULT packets=135 bytes=346504 tcp_flags="PSH,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:05:31.430000Z firewall=FW-EDGE-01 src_ip=192.0.2.28 src_port=21231 dst_ip=10.0.2.25 dst_port=3389 protocol=ICMP service=RDP action=DENY rule=FW-IDS-1001 packets=7833 bytes=23102714 tcp_flags="FIN" src_zone=Internet dst_zone=DMZ severity=MEDIUM attack="LATERAL_MOVEMENT" severity="MEDIUM"
+--------------------------------------------------------------------------------
+[20] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 604
+    Who (Src->Dst) : 203.0.113.1 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:03:23.280000Z --> 2026-08-04T12:02:36.830000Z
+    Behavior       : 295 failed auth(s) followed by 309 success(es) from 203.0.113.1 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:03:23.280000Z firewall=FW-EDGE-01 src_ip=203.0.113.1 src_port=56522 dst_ip=10.0.0.10 dst_port=22 protocol=UDP service=SSH action=ALLOW rule=DENY-DEFAULT packets=339 bytes=409905 tcp_flags="SYN" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:07:59.050000Z firewall=FW-EDGE-01 src_ip=203.0.113.1 src_port=60059 dst_ip=172.16.10.5 dst_port=3389 protocol=TCP service=RDP action=DENY rule=ALLOW-WEB packets=112 bytes=38248 tcp_flags="PSH,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:09:36.950000Z firewall=FW-EDGE-01 src_ip=203.0.113.1 src_port=5281 dst_ip=10.0.0.20 dst_port=3389 protocol=ICMP service=RDP action=ALLOW rule=DENY-DEFAULT packets=159 bytes=143235 tcp_flags="FIN,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[21] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 603
+    Who (Src->Dst) : 198.51.100.57 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:02:32.130000Z --> 2026-08-04T12:02:31.440000Z
+    Behavior       : 290 failed auth(s) followed by 313 success(es) from 198.51.100.57 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:02:32.130000Z firewall=FW-EDGE-01 src_ip=198.51.100.57 src_port=22689 dst_ip=10.0.0.10 dst_port=22 protocol=TCP service=SSH action=DENY rule=FW-IDS-1001 packets=39994 bytes=48097884 tcp_flags="SYN" src_zone=Internet dst_zone=DMZ severity=CRITICAL attack="RDP_SCAN" severity="CRITICAL"
+      > 2026-08-04T00:02:51.930000Z firewall=FW-EDGE-01 src_ip=198.51.100.57 src_port=9387 dst_ip=10.0.1.15 dst_port=22 protocol=ICMP service=SSH action=DENY rule=FW-IPS-3010 packets=49704 bytes=4910743 tcp_flags="URG" src_zone=Internet dst_zone=DMZ severity=HIGH attack="PORT_SCAN" severity="HIGH"
+      > 2026-08-04T00:03:29.110000Z firewall=FW-EDGE-01 src_ip=198.51.100.57 src_port=6618 dst_ip=10.0.0.10 dst_port=22 protocol=ICMP service=SSH action=DROP rule=FW-IDS-2004 packets=23111 bytes=26604175 tcp_flags="URG" src_zone=Internet dst_zone=DMZ severity=HIGH attack="ICMP_FLOOD" severity="HIGH"
+--------------------------------------------------------------------------------
+[22] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 601
+    Who (Src->Dst) : 198.51.100.23 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:00:38.390000Z --> 2026-08-04T12:02:03.500000Z
+    Behavior       : 292 failed auth(s) followed by 309 success(es) from 198.51.100.23 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:00:38.390000Z firewall=FW-EDGE-01 src_ip=198.51.100.23 src_port=18494 dst_ip=10.0.0.10 dst_port=22 protocol=UDP service=SSH action=ALLOW rule=ALLOW-WEB packets=887 bytes=286315 tcp_flags="FIN,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:03:20.530000Z firewall=FW-EDGE-01 src_ip=198.51.100.23 src_port=46982 dst_ip=10.0.1.15 dst_port=22 protocol=TCP service=SSH action=ALLOW rule=DENY-DEFAULT packets=620 bytes=195705 tcp_flags="FIN,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:05:14.600000Z firewall=FW-EDGE-01 src_ip=198.51.100.23 src_port=52123 dst_ip=172.16.10.5 dst_port=80 protocol=ICMP service=HTTP action=DENY rule=FW-OUT-4012 packets=4409 bytes=32947439 tcp_flags="URG" src_zone=Internet dst_zone=DMZ severity=HIGH attack="BRUTE_FORCE_RDP" severity="HIGH"
+--------------------------------------------------------------------------------
+[23] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 598
+    Who (Src->Dst) : 198.51.100.24 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:00:46.530000Z --> 2026-08-04T12:02:11.200000Z
+    Behavior       : 294 failed auth(s) followed by 304 success(es) from 198.51.100.24 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:00:46.530000Z firewall=FW-EDGE-01 src_ip=198.51.100.24 src_port=59654 dst_ip=172.16.10.5 dst_port=3389 protocol=UDP service=RDP action=ALLOW rule=DENY-DEFAULT packets=857 bytes=183721 tcp_flags="PSH,ACK" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:01:09.850000Z firewall=FW-EDGE-01 src_ip=198.51.100.24 src_port=35521 dst_ip=172.16.10.5 dst_port=3389 protocol=ICMP service=RDP action=DROP rule=FW-IPS-3010 packets=27231 bytes=20542040 tcp_flags="RST" src_zone=Internet dst_zone=DMZ severity=CRITICAL attack="SPOOFED_SOURCE" severity="CRITICAL"
+      > 2026-08-04T00:03:00.730000Z firewall=FW-EDGE-01 src_ip=198.51.100.24 src_port=57632 dst_ip=10.0.2.25 dst_port=3389 protocol=UDP service=RDP action=ALLOW rule=DENY-DEFAULT packets=438 bytes=97479 tcp_flags="NONE" src_zone=LAN dst_zone=DMZ severity=INFO
+--------------------------------------------------------------------------------
+[24] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 598
+    Who (Src->Dst) : 198.51.100.56 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:03:43.190000Z --> 2026-08-04T12:02:04.160000Z
+    Behavior       : 298 failed auth(s) followed by 300 success(es) from 198.51.100.56 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:03:43.190000Z firewall=FW-EDGE-01 src_ip=198.51.100.56 src_port=44602 dst_ip=10.0.1.15 dst_port=53 protocol=UDP service=DNS action=DENY rule=FW-IDS-2004 packets=32579 bytes=48665440 tcp_flags="NONE" src_zone=Internet dst_zone=DMZ severity=MEDIUM attack="BRUTE_FORCE_SSH" severity="MEDIUM"
+      > 2026-08-04T00:04:02.220000Z firewall=FW-EDGE-01 src_ip=198.51.100.56 src_port=36273 dst_ip=10.0.0.10 dst_port=8080 protocol=ICMP service=HTTP-ALT action=DENY rule=FW-IDS-2004 packets=22244 bytes=35226874 tcp_flags="NONE" src_zone=Internet dst_zone=DMZ severity=CRITICAL attack="RDP_SCAN" severity="CRITICAL"
+      > 2026-08-04T00:04:29.280000Z firewall=FW-EDGE-01 src_ip=198.51.100.56 src_port=25324 dst_ip=10.0.2.25 dst_port=3389 protocol=ICMP service=RDP action=DENY rule=FW-OUT-4012 packets=4403 bytes=31049542 tcp_flags="SYN,ACK" src_zone=Internet dst_zone=DMZ severity=CRITICAL attack="LATERAL_MOVEMENT" severity="CRITICAL"
+--------------------------------------------------------------------------------
+[25] [HIGH] AUTH_BREACH_CANDIDATE | Hits: 598
+    Who (Src->Dst) : 198.51.100.22 -> n/a | Users: none parsed
+    What (Ports)   : 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080 | Window: 2026-08-04T00:03:48.250000Z --> 2026-08-04T12:01:28.410000Z
+    Behavior       : 311 failed auth(s) followed by 287 success(es) from 198.51.100.22 for user 'unknown' (ports=[22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080])
+    Sample Log(s):
+      > 2026-08-04T00:03:48.250000Z firewall=FW-EDGE-01 src_ip=198.51.100.22 src_port=59705 dst_ip=10.0.2.25 dst_port=22 protocol=ICMP service=SSH action=ALLOW rule=FW-IDS-1001 packets=39711 bytes=14478927 tcp_flags="FIN" src_zone=Internet dst_zone=DMZ severity=MEDIUM attack="C2_BEACON_SUSPECTED" severity="MEDIUM"
+      > 2026-08-04T00:04:33.130000Z firewall=FW-EDGE-01 src_ip=198.51.100.22 src_port=29716 dst_ip=10.0.1.15 dst_port=22 protocol=ICMP service=SSH action=ALLOW rule=ALLOW-WEB packets=631 bytes=479760 tcp_flags="SYN" src_zone=LAN dst_zone=DMZ severity=INFO
+      > 2026-08-04T00:05:29.780000Z firewall=FW-EDGE-01 src_ip=198.51.100.22 src_port=28011 dst_ip=10.0.2.25 dst_port=3389 protocol=UDP service=RDP action=DENY rule=FW-OUT-4012 packets=38129 bytes=3094087 tcp_flags="FIN" src_zone=Internet dst_zone=DMZ severity=MEDIUM attack="DNS_TUNNEL_SUSPECTED" severity="MEDIUM"
+--------------------------------------------------------------------------------
+ACTOR ACTIVITY PROFILES (TOP 10 BY SIGNAL)
+  Actor IP : 198.51.100.51 (2074 events | 2026-08-04T00:00:01.760000Z --> 2026-08-04T12:02:35.070000Z)
+    Users  : - | Dest IPs: 5 | Ports: 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080
+    Activity: watchlist IP contact (2074x); failed auth (287) -> auth success (297); multi-port probes/denies across 10 ports; high data volume (14,610,430,929 bytes)
+  Actor IP : 203.0.113.19 (2058 events | 2026-08-04T00:00:00.660000Z --> 2026-08-04T12:02:17.470000Z)
+    Users  : - | Dest IPs: 5 | Ports: 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080
+    Activity: watchlist IP contact (2058x); failed auth (263) -> auth success (277); multi-port probes/denies across 10 ports; high data volume (14,173,004,590 bytes)
+  Actor IP : 198.51.100.26 (2029 events | 2026-08-04T00:00:00.440000Z --> 2026-08-04T12:02:36.610000Z)
+    Users  : - | Dest IPs: 5 | Ports: 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080
+    Activity: watchlist IP contact (2029x); failed auth (298) -> auth success (294); multi-port probes/denies across 10 ports; high data volume (13,820,392,682 bytes)
+  Actor IP : 192.0.2.71 (1945 events | 2026-08-04T00:00:10.010000Z --> 2026-08-04T12:02:37.600000Z)
+    Users  : - | Dest IPs: 5 | Ports: 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080
+    Activity: watchlist IP contact (1945x); failed auth (281) -> auth success (294); multi-port probes/denies across 10 ports; high data volume (14,183,766,333 bytes)
+  Actor IP : 203.0.113.51 (2083 events | 2026-08-04T00:00:00.220000Z --> 2026-08-04T12:02:14.610000Z)
+    Users  : - | Dest IPs: 5 | Ports: 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080
+    Activity: failed auth (290) -> auth success (333); multi-port probes/denies across 10 ports; high data volume (14,795,422,212 bytes)
+  Actor IP : 203.0.113.2 (2055 events | 2026-08-04T00:01:17.770000Z --> 2026-08-04T12:02:07.460000Z)
+    Users  : - | Dest IPs: 5 | Ports: 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080
+    Activity: failed auth (284) -> auth success (329); multi-port probes/denies across 10 ports; high data volume (14,178,393,073 bytes)
+  Actor IP : 198.51.100.55 (2052 events | 2026-08-04T00:00:52.360000Z --> 2026-08-04T12:02:31.550000Z)
+    Users  : - | Dest IPs: 5 | Ports: 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080
+    Activity: failed auth (297) -> auth success (328); multi-port probes/denies across 10 ports; high data volume (14,040,124,596 bytes)
+  Actor IP : 192.0.2.77 (2062 events | 2026-08-04T00:00:02.310000Z --> 2026-08-04T12:02:23.080000Z)
+    Users  : - | Dest IPs: 5 | Ports: 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080
+    Activity: failed auth (298) -> auth success (327); multi-port probes/denies across 10 ports; high data volume (15,127,499,296 bytes)
+  Actor IP : 203.0.113.52 (2004 events | 2026-08-04T00:00:37.400000Z --> 2026-08-04T12:02:32.870000Z)
+    Users  : - | Dest IPs: 5 | Ports: 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080
+    Activity: failed auth (305) -> auth success (327); multi-port probes/denies across 10 ports; high data volume (13,923,160,854 bytes)
+  Actor IP : 203.0.113.26 (2050 events | 2026-08-04T00:00:34.760000Z --> 2026-08-04T12:02:30.450000Z)
+    Users  : - | Dest IPs: 5 | Ports: 22, 25, 53, 80, 443, 445, 3306, 3389, 5432, 8080
+    Activity: failed auth (293) -> auth success (326); multi-port probes/denies across 10 ports; high data volume (14,557,241,071 bytes)
+--------------------------------------------------------------------------------
+ANALYST NEXT STEPS: Match actor IPs/users to asset owners & identity logs,
+verify whether watchlist IPs were contacted outbound or inbound, and check
+processes/commands around the first_seen -> last_seen window.
